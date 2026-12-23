@@ -83,7 +83,7 @@
     const clean = next === 'light' ? 'light' : 'dark';
     document.documentElement.setAttribute('data-theme', clean);
     const metaTheme = document.querySelector('meta[name="theme-color"]');
-    if (metaTheme) metaTheme.setAttribute('content', clean === 'light' ? '#F8FAFC' : '#090D16');
+    if (metaTheme) metaTheme.setAttribute('content', clean === 'light' ? '#F6F4EE' : '#070C14');
     try {
       localStorage.setItem(THEME_KEY, clean);
     } catch (_) {}
@@ -99,8 +99,25 @@
 
     if (projectsCountEl) projectsCountEl.textContent = String(catalog.length);
     if (platformsCountEl) platformsCountEl.textContent = String(platformSet.size || 1);
-    if (latestEl && catalog[0]) {
-      latestEl.textContent = `${catalog[0].title} — ${catalog[0].version}`;
+    const latest = [...catalog].sort((a, b) => String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')))[0];
+    if (latestEl && latest) {
+      latestEl.textContent = `${latest.title} — ${latest.version}`;
+    }
+    const heroApps = document.getElementById('hero-apps');
+    if (heroApps) {
+      heroApps.innerHTML = catalog
+        .map((p) => `<a class="hero-app" href="#projects" data-open-project="${escapeHtml(p.id)}" aria-label="${escapeHtml(p.title)}">
+            <img src="${escapeHtml(p.icon)}" alt="" loading="lazy" />
+            <span>${escapeHtml(String(p.title).split('|')[0].trim())}</span>
+          </a>`)
+        .join('');
+      heroApps.querySelectorAll('[data-open-project]').forEach((el) => {
+        el.addEventListener('click', (e) => {
+          e.preventDefault();
+          const found = catalog.find((item) => item.id === el.getAttribute('data-open-project'));
+          if (found) openProjectModal(found);
+        });
+      });
     }
   }
 
@@ -151,6 +168,8 @@
     if (!backdrop || !content || !project) return;
 
     const dlUrl = project.primaryDownload?.url || '#';
+    const dialog = backdrop.querySelector('.modal-dialog');
+    if (dialog) dialog.setAttribute('style', accentStyle(project));
     content.innerHTML = `
       <div class="project-card-top" style="margin-bottom:14px;">
         <img class="project-icon" src="${escapeHtml(project.icon)}" alt="${escapeHtml(project.title)}" />
@@ -165,7 +184,7 @@
         </div>
       </div>
 
-      <p style="margin:0 0 14px;font-size:0.9rem;color:var(--text-secondary);line-height:1.75;">
+      <p class="modal-desc">
         ${escapeHtml(project.description)}
       </p>
 
@@ -175,7 +194,7 @@
         <span>المنصات: <strong>${escapeHtml((project.platforms || []).join(' • '))}</strong></span>
       </div>
 
-      <strong style="display:block;font-size:0.9rem;margin-bottom:8px;">أبرز المميزات</strong>
+      <strong class="modal-features-title">أبرز المميزات</strong>
       <ul class="project-features" style="margin-bottom:18px;">
         ${(project.features || []).map((f) => `<li>${escapeHtml(f)}</li>`).join('')}
       </ul>
@@ -184,6 +203,7 @@
         <a href="${escapeHtml(dlUrl)}" class="btn btn-primary" download>
           <span>${escapeHtml(project.primaryDownload?.label || 'تحميل مباشر')}</span>
         </a>
+        ${project.primaryDownload?.meta ? `<span class="download-meta">${escapeHtml(project.primaryDownload.meta)}</span>` : ''}
         <div class="project-secondary-row">
           <button type="button" class="btn btn-secondary btn-sm" id="modal-copy-dl-btn">نسخ رابط التحميل</button>
           ${(project.secondaryLinks || [])
@@ -197,7 +217,7 @@
             )
             .join('')}
         </div>
-        <div style="display:flex;flex-wrap:wrap;gap:8px;margin-top:4px;">
+        <div class="modal-extra-links">
           ${(project.secondaryLinks || [])
             .slice(1)
             .map(
@@ -232,6 +252,13 @@
     backdrop.setAttribute('aria-hidden', 'true');
   }
 
+  function accentStyle(p) {
+    const a = p.accent || {};
+    const primary = a.primary || '#c49b4e';
+    const secondary = a.highlight || a.secondary || '#2f9e77';
+    return `--accent:${primary};--accent-2:${secondary};`;
+  }
+
   function renderProjects() {
     const grid = document.getElementById('projects-grid');
     const empty = document.getElementById('empty-state');
@@ -249,7 +276,7 @@
       .map((p) => {
         const webLink = (p.secondaryLinks || []).find((l) => l.url && l.label.includes('ويب'));
         return `
-          <article class="project-card">
+          <article class="project-card" style="${accentStyle(p)}">
             <div class="project-card-top">
               <img class="project-icon" src="${escapeHtml(p.icon)}" alt="${escapeHtml(p.title)}" />
               <div class="project-head-copy">
@@ -276,6 +303,7 @@
               <a href="${escapeHtml(p.primaryDownload?.url || '#')}" class="btn btn-primary" download>
                 <span>${escapeHtml(p.primaryDownload?.label || 'تحميل مباشر')}</span>
               </a>
+              ${p.primaryDownload?.meta ? `<span class="download-meta">${escapeHtml(p.primaryDownload.meta)}</span>` : ''}
               <div class="project-secondary-row">
                 ${webLink
                   ? `<a href="${escapeHtml(webLink.url)}" target="_blank" rel="noopener noreferrer" class="btn btn-secondary btn-sm">${escapeHtml(webLink.label)}</a>`
@@ -302,6 +330,8 @@
     try {
       savedTheme = localStorage.getItem(THEME_KEY) || 'dark';
     } catch (_) {}
+    const themeParam = new URLSearchParams(location.search).get('theme');
+    if (themeParam === 'light' || themeParam === 'dark') savedTheme = themeParam;
     applyTheme(savedTheme);
 
     document.getElementById('theme-toggle-btn')?.addEventListener('click', () => {
@@ -332,10 +362,34 @@
       if (e.key === 'Escape') closeProjectModal();
     });
 
+    const revealEls = document.querySelectorAll('.reveal');
+    if ('IntersectionObserver' in window && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      document.documentElement.classList.add('js-reveal');
+      const io = new IntersectionObserver((entries) => {
+        entries.forEach((en) => { if (en.isIntersecting) { en.target.classList.add('in'); io.unobserve(en.target); } });
+      }, { threshold: 0.08, rootMargin: '0px 0px -4% 0px' });
+      revealEls.forEach((el) => {
+        const r = el.getBoundingClientRect();
+        if (r.top < window.innerHeight && r.bottom > 0) el.classList.add('in');
+        else io.observe(el);
+      });
+    } else {
+      revealEls.forEach((el) => el.classList.add('in'));
+    }
+
     renderStats();
     renderCategoryFilters();
     renderProjects();
     renderDeveloperContact();
+
+    const params = new URLSearchParams(location.search);
+    const q = params.get('q');
+    if (q && searchInput) { searchInput.value = q; searchQuery = q.trim(); renderProjects(); }
+    const openId = params.get('open');
+    if (openId) {
+      const found = catalog.find((item) => item.id === openId);
+      if (found) openProjectModal(found);
+    }
   }
 
   if (document.readyState === 'loading') {
